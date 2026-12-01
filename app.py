@@ -252,35 +252,29 @@ def preview_mask():
 def history():
     q = request.args.get("q", "").strip()
     conn = _db()
+    base_select = """
+            SELECT conversation_id,
+                   alert_type,
+                   MIN(prompt)      AS first_prompt,
+                   MAX(created_at)  AS last_activity,
+                   COUNT(*)         AS message_count,
+                   MIN(title)       AS title,
+                   MIN(status)      AS status,
+                   MIN(severity)    AS severity,
+                   MIN(tags)        AS tags
+            FROM investigations
+            WHERE conversation_id IS NOT NULL
+    """
     if q:
-        rows = conn.execute("""
-            SELECT conversation_id,
-                   alert_type,
-                   MIN(prompt)      AS first_prompt,
-                   MAX(created_at)  AS last_activity,
-                   COUNT(*)         AS message_count,
-                   MIN(title)       AS title
-            FROM investigations
-            WHERE conversation_id IS NOT NULL
-              AND (prompt LIKE ? OR title LIKE ? OR response LIKE ?)
-            GROUP BY conversation_id
-            ORDER BY last_activity DESC
-            LIMIT 50
-        """, (f"%{q}%", f"%{q}%", f"%{q}%")).fetchall()
+        rows = conn.execute(
+            base_select + " AND (prompt LIKE ? OR title LIKE ? OR response LIKE ?)"
+            " GROUP BY conversation_id ORDER BY last_activity DESC LIMIT 50",
+            (f"%{q}%", f"%{q}%", f"%{q}%")
+        ).fetchall()
     else:
-        rows = conn.execute("""
-            SELECT conversation_id,
-                   alert_type,
-                   MIN(prompt)      AS first_prompt,
-                   MAX(created_at)  AS last_activity,
-                   COUNT(*)         AS message_count,
-                   MIN(title)       AS title
-            FROM investigations
-            WHERE conversation_id IS NOT NULL
-            GROUP BY conversation_id
-            ORDER BY last_activity DESC
-            LIMIT 50
-        """).fetchall()
+        rows = conn.execute(
+            base_select + " GROUP BY conversation_id ORDER BY last_activity DESC LIMIT 50"
+        ).fetchall()
     conn.close()
     return jsonify([dict(r) for r in rows])
 
@@ -296,7 +290,8 @@ def load_conversation(conv_id):
         ORDER BY created_at ASC
     """, (conv_id,)).fetchall()
     meta = conn.execute("""
-        SELECT alert_type, MIN(title) AS title
+        SELECT alert_type, MIN(title) AS title,
+               MIN(status) AS status, MIN(severity) AS severity, MIN(tags) AS tags
         FROM investigations
         WHERE conversation_id = ?
     """, (conv_id,)).fetchone()
@@ -304,27 +299,48 @@ def load_conversation(conv_id):
     return jsonify({
         "conversation_id": conv_id,
         "alert_type": meta['alert_type'] if meta else "General",
-        "title": meta['title'] if meta else "",
-        "messages": [dict(r) for r in rows],
+        "title":      meta['title']      if meta else "",
+        "status":     meta['status']     if meta else "open",
+        "severity":   meta['severity']   if meta else "",
+        "tags":       json.loads(meta['tags']) if (meta and meta['tags']) else [],
+        "messages":   [dict(r) for r in rows],
     })
 
 
 @app.route("/conversation/<conv_id>", methods=["PATCH"])
-def rename_conversation(conv_id):
-    data  = request.get_json()
-    title = data.get("title", "").strip()
-    if not title:
-        return jsonify({"error": "Title required"}), 400
+def update_conversation(conv_id):
+    data     = request.get_json()
+    title    = data.get("title", "").strip()
+    status   = data.get("status")
+    severity = data.get("severity")
+    tags     = data.get("tags")  # list[str] | None
+
     conn = _db()
-    conn.execute("""
-        UPDATE investigations SET title = ?
-        WHERE conversation_id = ? AND id = (
-            SELECT MIN(id) FROM investigations WHERE conversation_id = ?
+    if title:
+        conn.execute("""
+            UPDATE investigations SET title = ?
+            WHERE conversation_id = ? AND id = (
+                SELECT MIN(id) FROM investigations WHERE conversation_id = ?
+            )
+        """, (title, conv_id, conv_id))
+    if status is not None:
+        conn.execute(
+            "UPDATE investigations SET status = ? WHERE conversation_id = ?",
+            (status, conv_id)
         )
-    """, (title, conv_id, conv_id))
+    if severity is not None:
+        conn.execute(
+            "UPDATE investigations SET severity = ? WHERE conversation_id = ?",
+            (severity, conv_id)
+        )
+    if tags is not None:
+        conn.execute(
+            "UPDATE investigations SET tags = ? WHERE conversation_id = ?",
+            (json.dumps(tags), conv_id)
+        )
     conn.commit()
     conn.close()
-    return jsonify({"status": "renamed"})
+    return jsonify({"status": "updated"})
 
 
 @app.route("/conversation/<conv_id>", methods=["DELETE"])
@@ -544,6 +560,23 @@ Be concise and direct. Use markdown.""",
         return jsonify({"response": unmask(result, sm)})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+
+@app.route("/tags")
+def get_tags():
+    """Return a sorted list of all unique tags used across investigations."""
+    conn = _db()
+    rows = conn.execute(
+        "SELECT DISTINCT tags FROM investigations WHERE tags IS NOT NULL AND tags != '[]'"
+    ).fetchall()
+    conn.close()
+    all_tags: set[str] = set()
+    for row in rows:
+        try:
+            all_tags.update(json.loads(row['tags']))
+        except (json.JSONDecodeError, TypeError):
+            pass
+    return jsonify(sorted(all_tags))
 
 
 # ---------------------------------------------------------------------------

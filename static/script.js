@@ -2,7 +2,9 @@
 // Global state
 // ---------------------------------------------------------------------------
 let currentConversationId = null;
-let streamAbortController = null;
+let streamAbortController  = null;
+let alertTypeLocked        = false;  // true once user manually picks an alert type
+let selectedConvIds        = new Set();
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -41,7 +43,6 @@ function formatResponse(text) {
   text = marked.parse(text);
 
   kqlBlocks.forEach((code, i) => {
-    // No onclick — copy is handled by event delegation on the chat window
     const widget = `
       <div class="kql-wrapper">
         <button class="copy-btn" data-code="${DOMPurify.sanitize(code).replace(/"/g, '&quot;')}">Copy Query</button>
@@ -52,16 +53,18 @@ function formatResponse(text) {
   });
 
   setTimeout(() => hljs.highlightAll(), 100);
-  // Allow data-code on button — DOMPurify keeps data attributes
   return DOMPurify.sanitize(text, { ADD_ATTR: ['data-code'] });
 }
 
-// Event delegation for copy buttons — catches all past and future buttons
+// ---------------------------------------------------------------------------
+// DOMContentLoaded — wire up all event listeners
+// ---------------------------------------------------------------------------
 document.addEventListener('DOMContentLoaded', () => {
+
+  // Copy buttons — event delegation on chat window
   document.getElementById('chat-window').addEventListener('click', (e) => {
     const btn = e.target.closest('.copy-btn');
     if (!btn) return;
-    // Try data-code first, fall back to sibling <code> text
     const code = btn.dataset.code || btn.parentElement.querySelector('code')?.innerText || '';
     navigator.clipboard.writeText(code);
     btn.textContent = 'Copied';
@@ -73,12 +76,54 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.target === e.currentTarget) closeMaskPreview();
   });
 
-  loadHistory();
-  loadLibrary();
-
+  // Enter (no shift) in textarea sends; Shift+Enter = newline (default)
   document.getElementById('user-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
   });
+
+  // Alert type auto-suggest debounce
+  document.getElementById('user-input').addEventListener('input', () => {
+    clearTimeout(window._autoSuggestTimer);
+    window._autoSuggestTimer = setTimeout(autoSuggestAlertType, 500);
+  });
+
+  // Lock auto-suggest once user manually picks a type
+  document.getElementById('alert-type').addEventListener('change', () => {
+    alertTypeLocked = true;
+    document.getElementById('auto-badge').style.display = 'none';
+  });
+
+  // Case status / severity — save on change
+  document.getElementById('case-status').addEventListener('change', updateCaseMeta);
+  document.getElementById('case-severity').addEventListener('change', updateCaseMeta);
+
+  // Tag input — add tag on Enter or comma
+  document.getElementById('tag-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault();
+      const val = e.target.value.replace(/,/g, '').trim();
+      if (val) { addTag(val); e.target.value = ''; }
+    }
+  });
+
+  // Bulk action bar buttons
+  document.getElementById('bulk-delete-btn').addEventListener('click', bulkDelete);
+  document.getElementById('bulk-clear-btn').addEventListener('click', clearSelection);
+
+  // Global keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    // Ctrl+Enter — send (works from anywhere on the page)
+    if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); sendMessage(); }
+    // Ctrl+N — new investigation
+    if (e.ctrlKey && e.key === 'n') { e.preventDefault(); resetConversation(); }
+    // Escape — stop stream
+    if (e.key === 'Escape' && streamAbortController) { stopStream(); }
+  });
+
+  loadHistory();
+  loadLibrary();
+
+  if (localStorage.getItem('theme') === 'true') document.body.classList.add('light-theme');
 });
 
 // ---------------------------------------------------------------------------
@@ -89,9 +134,149 @@ function toggleTheme() {
   localStorage.setItem('theme', document.body.classList.contains('light-theme'));
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  if (localStorage.getItem('theme') === 'true') document.body.classList.add('light-theme');
-});
+// ---------------------------------------------------------------------------
+// Alert type auto-suggest
+// ---------------------------------------------------------------------------
+const ALERT_KEYWORDS = {
+  'DLP':               ['dlp', 'data loss', 'purview', 'sensitive label', 'classification', 'print', 'removable media', 'copy to usb'],
+  'UEBA':              ['ueba', 'behavioral', 'behaviour', 'anomaly', 'baseline', 'risk score', 'insider risk'],
+  'EDR':               ['edr', 'malware', 'endpoint', 'process inject', 'executable', 'crowdstrike', 'defender for endpoint', 'sentinelone', 'ransomware', 'payload', 'lateral movement'],
+  'CASB':              ['casb', 'cloud app', 'shadow it', 'cloud access', 'dropbox', 'google drive', 'box.com', 'unsanctioned'],
+  'SIEM':              ['siem', 'correlation rule', 'alert rule', 'log analytics', 'sentinel rule'],
+  'Pre-Termination':   ['pre-termination', 'termination', 'resignation', 'notice period', 'leaving the company', 'fired', 'departing employee', 'exit interview'],
+  'Mass File Download':['mass download', 'bulk download', 'files from sharepoint', 'files downloaded', '1,000 files', '500 files', '1200 files', 'mass file'],
+  'Data Exfiltration': ['exfiltration', 'exfiltrate', 'upload to', 'sent to personal', 'email to personal', 'usb drive', 'external drive', 'airdrop', 'personal email'],
+  'Unusual Access':    ['unusual access', 'off-hours', 'after hours', 'outside business hours', 'weekend access', 'out of scope access'],
+};
+
+function autoSuggestAlertType() {
+  if (alertTypeLocked) return;
+  const lower = document.getElementById('user-input').value.toLowerCase();
+  if (!lower.trim()) return;
+  for (const [type, keywords] of Object.entries(ALERT_KEYWORDS)) {
+    if (keywords.some(kw => lower.includes(kw))) {
+      const sel = document.getElementById('alert-type');
+      sel.value = type;
+      document.getElementById('auto-badge').style.display = 'inline';
+      return;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Case metadata bar
+// ---------------------------------------------------------------------------
+function showCaseMetaBar(visible) {
+  document.getElementById('case-meta-bar').style.display = visible ? 'flex' : 'none';
+}
+
+async function updateCaseMeta() {
+  if (!currentConversationId) return;
+  await fetch(`/conversation/${currentConversationId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      status:   document.getElementById('case-status').value,
+      severity: document.getElementById('case-severity').value,
+    }),
+  });
+}
+
+function loadCaseMeta(status, severity, tags) {
+  document.getElementById('case-status').value   = status   || 'open';
+  document.getElementById('case-severity').value = severity || '';
+  clearTagChips();
+  (tags || []).forEach(addTag);
+}
+
+// Tags
+function clearTagChips() {
+  document.getElementById('tag-chips').innerHTML = '';
+}
+
+function addTag(tag) {
+  tag = tag.trim();
+  if (!tag) return;
+  const existing = Array.from(document.querySelectorAll('.tag-chip')).map(c => c.dataset.tag);
+  if (existing.includes(tag)) return;
+
+  const chip = document.createElement('span');
+  chip.className  = 'tag-chip';
+  chip.dataset.tag = tag;
+
+  const label = document.createTextNode(tag);
+  const rm    = document.createElement('button');
+  rm.textContent   = '×';
+  rm.className     = 'tag-remove';
+  rm.title         = 'Remove tag';
+  rm.addEventListener('click', () => { chip.remove(); saveTags(); });
+
+  chip.appendChild(label);
+  chip.appendChild(rm);
+  document.getElementById('tag-chips').appendChild(chip);
+  saveTags();
+}
+
+async function saveTags() {
+  if (!currentConversationId) return;
+  const tags = Array.from(document.querySelectorAll('.tag-chip')).map(c => c.dataset.tag);
+  await fetch(`/conversation/${currentConversationId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tags }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Bulk selection
+// ---------------------------------------------------------------------------
+function toggleSelect(convId, checkbox) {
+  if (checkbox.checked) selectedConvIds.add(convId);
+  else                  selectedConvIds.delete(convId);
+  updateBulkBar();
+}
+
+function updateBulkBar() {
+  const bar = document.getElementById('bulk-action-bar');
+  if (selectedConvIds.size > 0) {
+    bar.style.display = 'flex';
+    document.getElementById('bulk-count').textContent =
+      `${selectedConvIds.size} selected`;
+  } else {
+    bar.style.display = 'none';
+  }
+}
+
+function clearSelection() {
+  selectedConvIds.clear();
+  document.querySelectorAll('.history-select').forEach(cb => { cb.checked = false; });
+  updateBulkBar();
+}
+
+async function bulkDelete() {
+  const n = selectedConvIds.size;
+  if (!n) return;
+  if (!confirm(`Delete ${n} investigation${n > 1 ? 's' : ''} and all their messages?`)) return;
+  for (const id of [...selectedConvIds]) {
+    await fetch(`/conversation/${id}`, { method: 'DELETE' });
+    if (currentConversationId === id) {
+      currentConversationId = null;
+      showCaseMetaBar(false);
+    }
+  }
+  selectedConvIds.clear();
+  updateBulkBar();
+  if (currentConversationId === null) {
+    const chatWindow = document.getElementById('chat-window');
+    chatWindow.innerHTML = '';
+    const d = document.createElement('div');
+    d.className = 'message assistant-message';
+    d.innerHTML = safeHTML('<strong>Assistant</strong><p>Investigation deleted. Start a new one below.</p>');
+    chatWindow.appendChild(d);
+    document.getElementById('history-count').textContent = 'Messages in session: 0';
+  }
+  loadHistory(document.getElementById('search-input').value);
+}
 
 // ---------------------------------------------------------------------------
 // Send message — streams the response
@@ -105,7 +290,6 @@ async function sendMessage() {
   const message    = input.value.trim();
   if (!message) return;
 
-  // User bubble — built with createElement, no innerHTML injection
   const alertClass = alertType.toLowerCase().replace(/\s+/g, '-');
   const userDiv    = document.createElement('div');
   userDiv.className = `message user-message ${alertClass}`;
@@ -121,7 +305,6 @@ async function sendMessage() {
   sendBtn.disabled = true;
   stopBtn.style.display = 'inline-block';
 
-  // Streaming assistant bubble
   const assistantDiv = document.createElement('div');
   assistantDiv.className = 'message assistant-message loading';
   const aLabel = document.createElement('strong');
@@ -142,9 +325,9 @@ async function sendMessage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         message,
-        alert_type: alertType,
+        alert_type:  alertType,
         conversation_id: currentConversationId,
-        masking: isMaskingOn(),
+        masking:     isMaskingOn(),
         extra_terms: getExtraTerms(),
       }),
       signal: streamAbortController.signal,
@@ -174,9 +357,9 @@ async function sendMessage() {
 
         if (data.error) {
           assistantDiv.className = 'message assistant-message';
+          assistantDiv.innerHTML = '';
           const eLabel = document.createElement('strong');
           eLabel.textContent = 'Error';
-          assistantDiv.innerHTML = '';
           assistantDiv.appendChild(eLabel);
           assistantDiv.appendChild(document.createTextNode(data.error));
           return;
@@ -191,7 +374,6 @@ async function sendMessage() {
         if (data.done) {
           currentConversationId = data.conversation_id;
 
-          // Final formatted render
           assistantDiv.className = 'message assistant-message';
           const fLabel = document.createElement('strong');
           fLabel.textContent = 'Assistant';
@@ -201,19 +383,16 @@ async function sendMessage() {
           contentDiv.innerHTML = formatResponse(accumulatedText);
           assistantDiv.appendChild(contentDiv);
 
-          // Message count
           const msgCount  = document.getElementById('history-count');
           const prevCount = parseInt(msgCount.textContent.replace(/\D/g, '')) || 0;
           msgCount.textContent = `Messages in session: ${prevCount + 2}`;
 
-          // Masking badge
           if (data.masked_count > 0) {
             const badge = document.getElementById('masking-badge');
             badge.textContent = `🛡 ${data.masked_count} item${data.masked_count === 1 ? '' : 's'} masked`;
             badge.style.display = 'inline-block';
           }
 
-          // Token usage — show input, output, plus cache creation AND cache hits
           if (data.usage) {
             const u       = data.usage;
             const created = u.cache_creation_input_tokens || 0;
@@ -227,6 +406,8 @@ async function sendMessage() {
             document.getElementById('token-usage').textContent = parts.join('  ·  ');
           }
 
+          // Show case metadata bar on first message
+          showCaseMetaBar(true);
           loadHistory();
         }
       }
@@ -273,6 +454,9 @@ function stopStream() {
 async function resetConversation() {
   await fetch('/reset', { method: 'POST' });
   currentConversationId = null;
+  alertTypeLocked       = false;
+  document.getElementById('auto-badge').style.display = 'none';
+  document.getElementById('alert-type').value         = 'General';
 
   const chatWindow = document.getElementById('chat-window');
   chatWindow.innerHTML = '';
@@ -284,10 +468,13 @@ async function resetConversation() {
   document.getElementById('history-count').textContent = 'Messages in session: 0';
   document.getElementById('token-usage').textContent   = '';
   document.getElementById('masking-badge').style.display = 'none';
+  showCaseMetaBar(false);
+  clearTagChips();
+  clearSelection();
 }
 
 // ---------------------------------------------------------------------------
-// History / saved investigations — built with createElement (no inline onclick)
+// History / saved investigations
 // ---------------------------------------------------------------------------
 async function loadHistory(query = '') {
   const url     = '/history' + (query ? `?q=${encodeURIComponent(query)}` : '');
@@ -296,31 +483,43 @@ async function loadHistory(query = '') {
   const listDiv = document.getElementById('history-list');
   listDiv.innerHTML = '';
 
-  // Filter out legacy rows that have no conversation_id (can't be restored)
   const valid = data.filter(item => item.conversation_id);
 
   if (!valid.length) {
     const p = document.createElement('p');
     p.style.cssText = 'font-size:0.75rem;color:#484f58;';
-    p.textContent = 'No investigations yet.';
+    p.textContent   = 'No investigations yet.';
     listDiv.appendChild(p);
     return;
   }
 
   valid.forEach(item => {
-    const convId     = item.conversation_id;
-    const title      = item.title || item.first_prompt || '(untitled)';
+    const convId   = item.conversation_id;
+    const title    = item.title || item.first_prompt || '(untitled)';
     const alertBadge = item.alert_type || '';
-    const ts         = item.last_activity ? item.last_activity.substring(0, 16) : '';
-    const count      = item.message_count || 1;
+    const ts       = item.last_activity ? item.last_activity.substring(0, 16) : '';
+    const count    = item.message_count || 1;
+    const status   = item.status   || 'open';
+    const severity = item.severity || '';
+    let   tags     = [];
+    try { tags = item.tags ? JSON.parse(item.tags) : []; } catch {}
 
-    // Outer card
     const card = document.createElement('div');
     card.className = 'history-item';
 
-    // Row
+    // Top row: checkbox | info | buttons
     const row = document.createElement('div');
-    row.style.cssText = 'display:flex;justify-content:space-between;align-items:flex-start;gap:4px;';
+    row.style.cssText = 'display:flex;align-items:flex-start;gap:6px;';
+
+    // Checkbox for bulk select
+    const selectCheck = document.createElement('input');
+    selectCheck.type      = 'checkbox';
+    selectCheck.className = 'history-select';
+    selectCheck.checked   = selectedConvIds.has(convId);
+    selectCheck.addEventListener('change', (e) => {
+      e.stopPropagation();
+      toggleSelect(convId, e.target);
+    });
 
     // Info column — click restores
     const info = document.createElement('div');
@@ -328,7 +527,7 @@ async function loadHistory(query = '') {
     info.addEventListener('click', () => restoreConversation(convId, alertBadge));
 
     const titleEl = document.createElement('strong');
-    titleEl.style.cssText = 'display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+    titleEl.style.cssText = 'display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.85rem;';
     titleEl.title       = title;
     titleEl.textContent = title.substring(0, 45) + (title.length > 45 ? '…' : '');
 
@@ -340,32 +539,56 @@ async function loadHistory(query = '') {
     alertEl.style.color  = '#58a6ff';
     alertEl.textContent  = alertBadge;
 
+    // Status + severity badges
+    const badgeRow = document.createElement('div');
+    badgeRow.style.cssText = 'display:flex;gap:4px;margin-top:4px;flex-wrap:wrap;';
+
+    if (status && status !== 'open') {
+      const sb = document.createElement('span');
+      sb.className   = `status-badge status-${status}`;
+      sb.textContent = status.replace('-', ' ');
+      badgeRow.appendChild(sb);
+    }
+    if (severity) {
+      const svb = document.createElement('span');
+      svb.className   = `severity-badge severity-${severity}`;
+      svb.textContent = severity.toUpperCase();
+      badgeRow.appendChild(svb);
+    }
+    tags.forEach(tag => {
+      const tb = document.createElement('span');
+      tb.className   = 'sidebar-tag';
+      tb.textContent = tag;
+      badgeRow.appendChild(tb);
+    });
+
     info.appendChild(titleEl);
     info.appendChild(document.createElement('br'));
     info.appendChild(metaEl);
     info.appendChild(document.createElement('br'));
     info.appendChild(alertEl);
+    if (badgeRow.children.length) info.appendChild(badgeRow);
 
     // Action buttons
     const btns = document.createElement('div');
     btns.style.cssText = 'display:flex;gap:2px;flex-shrink:0;align-items:center;';
 
     const renameBtn = document.createElement('button');
-    renameBtn.textContent = '✏️';
-    renameBtn.title       = 'Rename';
+    renameBtn.textContent   = '✏️';
+    renameBtn.title         = 'Rename';
     renameBtn.style.cssText = 'background:none;border:none;color:#8b949e;cursor:pointer;font-size:0.85rem;padding:2px 4px;';
     renameBtn.addEventListener('click', (e) => { e.stopPropagation(); renameConversation(convId); });
 
     const deleteBtn = document.createElement('button');
-    deleteBtn.textContent = '🗑️';
-    deleteBtn.title       = 'Delete';
+    deleteBtn.textContent   = '🗑️';
+    deleteBtn.title         = 'Delete';
     deleteBtn.style.cssText = 'background:none;border:none;color:#8b949e;cursor:pointer;font-size:0.85rem;padding:2px 4px;';
     deleteBtn.addEventListener('click', (e) => { e.stopPropagation(); deleteConversation(convId); });
 
     const exportLink = document.createElement('a');
-    exportLink.href        = `/export/${convId}`;
-    exportLink.target      = '_blank';
-    exportLink.title       = 'Export as PDF';
+    exportLink.href         = `/export/${convId}`;
+    exportLink.target       = '_blank';
+    exportLink.title        = 'Export as PDF';
     exportLink.style.cssText = [
       'display:inline-flex;align-items:center;gap:3px;',
       'padding:3px 7px;border-radius:4px;text-decoration:none;',
@@ -373,8 +596,8 @@ async function loadHistory(query = '') {
       'background:#21262d;border:1px solid #30363d;color:#58a6ff;',
       'white-space:nowrap;cursor:pointer;',
     ].join('');
-    exportLink.innerHTML = '&#11015;&#xFE0E; PDF';   // ⬇ PDF, text-only variant
-    exportLink.addEventListener('click', (e) => e.stopPropagation());
+    exportLink.innerHTML = '&#11015;&#xFE0E; PDF';
+    exportLink.addEventListener('click',      (e) => e.stopPropagation());
     exportLink.addEventListener('mouseenter', () => { exportLink.style.borderColor = '#58a6ff'; });
     exportLink.addEventListener('mouseleave', () => { exportLink.style.borderColor = '#30363d'; });
 
@@ -382,6 +605,7 @@ async function loadHistory(query = '') {
     btns.appendChild(deleteBtn);
     btns.appendChild(exportLink);
 
+    row.appendChild(selectCheck);
     row.appendChild(info);
     row.appendChild(btns);
     card.appendChild(row);
@@ -395,6 +619,9 @@ async function restoreConversation(convId, alertType) {
   if (!data.messages?.length) return;
 
   currentConversationId = convId;
+  alertTypeLocked       = true;
+  document.getElementById('auto-badge').style.display = 'none';
+
   const chatWindow = document.getElementById('chat-window');
   chatWindow.innerHTML = '';
 
@@ -428,6 +655,10 @@ async function restoreConversation(convId, alertType) {
   for (const opt of sel.options) {
     if (opt.value === data.alert_type) { sel.value = data.alert_type; break; }
   }
+
+  // Restore case meta bar
+  showCaseMetaBar(true);
+  loadCaseMeta(data.status, data.severity, data.tags);
 }
 
 async function renameConversation(convId) {
@@ -446,11 +677,13 @@ async function deleteConversation(convId) {
   await fetch(`/conversation/${convId}`, { method: 'DELETE' });
   if (currentConversationId === convId) {
     currentConversationId = null;
+    showCaseMetaBar(false);
+    clearTagChips();
     const chatWindow = document.getElementById('chat-window');
     chatWindow.innerHTML = '';
     const d = document.createElement('div');
     d.className = 'message assistant-message';
-    d.innerHTML = safeHTML('<strong>Assistant</strong><p>New investigation started. Describe your alert or scenario.</p>');
+    d.innerHTML = safeHTML('<strong>Assistant</strong><p>Investigation deleted. Start a new one below.</p>');
     chatWindow.appendChild(d);
     document.getElementById('history-count').textContent = 'Messages in session: 0';
   }
@@ -618,7 +851,7 @@ function clearEditor() {
 }
 
 // ---------------------------------------------------------------------------
-// Query library — built with createElement (no inline onclick)
+// Query library
 // ---------------------------------------------------------------------------
 async function loadLibrary() {
   const res  = await fetch('/library');
@@ -696,7 +929,11 @@ async function deleteQuery(id) {
   loadLibrary();
 }
 
-function pasteQuery(queryText) {
-  document.getElementById('user-input').value = queryText;
+// Accepts either a string (from library) or a DOM element with data-query (from preset onclick)
+function pasteQuery(queryOrEl) {
+  const text = (queryOrEl instanceof Element)
+    ? (queryOrEl.dataset.query || '')
+    : queryOrEl;
+  document.getElementById('user-input').value = text;
   document.getElementById('user-input').focus();
 }

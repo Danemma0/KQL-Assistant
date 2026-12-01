@@ -105,5 +105,19 @@ def migrate_db():
         conn.execute("ALTER TABLE investigations ADD COLUMN title TEXT")
         print("[DB] Added column: investigations.title")
 
+    # Re-fetch after potential alterations
+    inv_cols = {r[1] for r in conn.execute(
+        "PRAGMA table_info(investigations)"
+    ).fetchall()}
+
+    for col, definition in [
+        ('status',   'TEXT DEFAULT "open"'),
+        ('severity', 'TEXT'),
+        ('tags',     'TEXT'),
+    ]:
+        if col not in inv_cols:
+            conn.execute(f'ALTER TABLE investigations ADD COLUMN {col} {definition}')
+            print(f'[DB] Added column: investigations.{col}')
+
     conn.commit()
     conn.close()

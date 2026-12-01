@@ -633,3 +633,251 @@ textarea:focus {
   flex-wrap: wrap;
   gap: 4px;
 }
+
+/* ── Keyboard shortcut hints ───────────────────────────────────────────── */
+.shortcut-hints {
+  font-size: 0.7rem;
+  color: #484f58;
+  letter-spacing: 0.02em;
+}
+
+/* ── Auto-suggest badge ────────────────────────────────────────────────── */
+.auto-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  background: #1f2d3d;
+  border: 1px solid #58a6ff;
+  color: #58a6ff;
+  border-radius: 3px;
+  font-size: 0.65rem;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+/* ── Case metadata bar ─────────────────────────────────────────────────── */
+.case-meta-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: #161b22;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  font-size: 0.82rem;
+}
+
+.case-meta-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.case-meta-label {
+  font-size: 0.68rem;
+  color: #8b949e;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.case-meta-select {
+  padding: 3px 7px;
+  font-size: 0.8rem;
+  flex: unset;
+  min-width: 110px;
+}
+
+.case-tags-group { flex: 1; }
+
+.case-tags-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* ── Status badges ─────────────────────────────────────────────────────── */
+.status-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 10px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.status-open        { background: #1a2d1a; color: #3fb950; border: 1px solid #3fb950; }
+.status-in-progress { background: #1a2735; color: #58a6ff; border: 1px solid #58a6ff; }
+.status-escalated   { background: #2d1a1a; color: #f85149; border: 1px solid #f85149; }
+.status-closed      { background: #21262d; color: #8b949e; border: 1px solid #484f58; }
+
+/* ── Severity badges ───────────────────────────────────────────────────── */
+.severity-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 10px;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.severity-p1 { background: #2d1a1a; color: #ff7b72; border: 1px solid #ff7b72; }
+.severity-p2 { background: #2d1e0f; color: #e3b341; border: 1px solid #e3b341; }
+.severity-p3 { background: #1a2d1a; color: #3fb950; border: 1px solid #3fb950; }
+
+/* ── Tag chips ─────────────────────────────────────────────────────────── */
+.tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  background: #21262d;
+  border: 1px solid #58a6ff;
+  color: #58a6ff;
+  border-radius: 10px;
+  font-size: 0.72rem;
+}
+
+.tag-remove {
+  background: none;
+  border: none;
+  color: #8b949e;
+  cursor: pointer;
+  font-size: 0.9rem;
+  padding: 0;
+  line-height: 1;
+  margin-left: 1px;
+}
+
+.tag-remove:hover { color: #f85149; }
+
+.tag-input {
+  width: 90px;
+  padding: 2px 7px;
+  background: #0d1117;
+  border: 1px solid #30363d;
+  border-radius: 10px;
+  color: #c9d1d9;
+  font-size: 0.75rem;
+}
+
+.tag-input:focus { outline: none; border-color: #58a6ff; }
+
+/* Sidebar tag chip (read-only, smaller) */
+.sidebar-tag {
+  display: inline-block;
+  padding: 1px 5px;
+  background: #21262d;
+  border: 1px solid #30363d;
+  color: #8b949e;
+  border-radius: 8px;
+  font-size: 0.65rem;
+}
+
+/* ── Bulk action bar ───────────────────────────────────────────────────── */
+.bulk-action-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px;
+  background: #21262d;
+  border: 1px solid #58a6ff;
+  border-radius: 6px;
+  margin-top: 8px;
+}
+
+.bulk-action-bar button {
+  padding: 3px 8px;
+  background: #161b22;
+  border: 1px solid #30363d;
+  border-radius: 4px;
+  color: #c9d1d9;
+  cursor: pointer;
+  font-size: 0.75rem;
+}
+
+.bulk-action-bar button:hover { border-color: #58a6ff; }
+
+/* ── History select checkbox ───────────────────────────────────────────── */
+.history-select {
+  accent-color: #58a6ff;
+  flex-shrink: 0;
+  margin-top: 2px;
+  cursor: pointer;
+}
+
+/* ── Light theme additions ─────────────────────────────────────────────── */
+.light-theme .case-meta-bar {
+  background: #e8edf4;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+
+.light-theme .case-meta-label { color: #64748b; }
+
+.light-theme .case-meta-select {
+  background: #f0f4f8;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+
+.light-theme .tag-chip {
+  background: #dbeafe;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+.light-theme .tag-remove { color: #64748b; }
+.light-theme .tag-remove:hover { color: #dc2626; }
+
+.light-theme .tag-input {
+  background: #f0f4f8;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+
+.light-theme .sidebar-tag {
+  background: #e2e8f0;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+.light-theme .bulk-action-bar {
+  background: #e8edf4;
+  border-color: #2563eb;
+}
+
+.light-theme .bulk-action-bar button {
+  background: #f0f4f8;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+
+.light-theme .bulk-action-bar button:hover { border-color: #2563eb; }
+
+.light-theme #bulk-count { color: #1e293b; }
+
+.light-theme .auto-badge {
+  background: #dbeafe;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+.light-theme .shortcut-hints { color: #94a3b8; }
+
+/* Status badge light-theme overrides */
+.light-theme .status-open        { background: #dcfce7; color: #15803d; border-color: #16a34a; }
+.light-theme .status-in-progress { background: #dbeafe; color: #1d4ed8; border-color: #2563eb; }
+.light-theme .status-escalated   { background: #fee2e2; color: #dc2626; border-color: #ef4444; }
+.light-theme .status-closed      { background: #f1f5f9; color: #64748b; border-color: #94a3b8; }
+
+/* Severity badge light-theme overrides */
+.light-theme .severity-p1 { background: #fee2e2; color: #dc2626; border-color: #ef4444; }
+.light-theme .severity-p2 { background: #fef9c3; color: #ca8a04; border-color: #eab308; }
+.light-theme .severity-p3 { background: #dcfce7; color: #15803d; border-color: #16a34a; }

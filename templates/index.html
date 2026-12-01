@@ -34,6 +34,12 @@
                  border-radius:6px;color:#c9d1d9;font-size:0.8rem;margin-bottom:8px;box-sizing:border-box;"
         />
         <div id="history-list"></div>
+        <!-- Bulk action bar (shown when items are selected) -->
+        <div id="bulk-action-bar" class="bulk-action-bar" style="display:none;">
+          <span id="bulk-count" style="flex:1;font-size:0.78rem;color:#c9d1d9;">0 selected</span>
+          <button id="bulk-delete-btn">🗑 Delete</button>
+          <button id="bulk-clear-btn">✕</button>
+        </div>
       </div>
 
       <!-- ── Query Library ─────────────────────────────────────────────── -->
@@ -94,7 +100,37 @@
           <option value="Data Exfiltration">Data Exfiltration</option>
           <option value="Unusual Access">Unusual Access Activity</option>
         </select>
+        <span id="auto-badge" class="auto-badge" style="display:none;">auto</span>
         <button id="reset-btn" onclick="resetConversation()">New Investigation</button>
+      </div>
+
+      <!-- ── Case metadata bar (shown once a conversation is active) ───── -->
+      <div id="case-meta-bar" class="case-meta-bar" style="display:none;">
+        <div class="case-meta-group">
+          <label class="case-meta-label" for="case-status">Status</label>
+          <select id="case-status" class="case-meta-select">
+            <option value="open">Open</option>
+            <option value="in-progress">In Progress</option>
+            <option value="escalated">Escalated</option>
+            <option value="closed">Closed</option>
+          </select>
+        </div>
+        <div class="case-meta-group">
+          <label class="case-meta-label" for="case-severity">Severity</label>
+          <select id="case-severity" class="case-meta-select">
+            <option value="">— None —</option>
+            <option value="p1">P1 · Critical</option>
+            <option value="p2">P2 · High</option>
+            <option value="p3">P3 · Medium</option>
+          </select>
+        </div>
+        <div class="case-meta-group case-tags-group">
+          <label class="case-meta-label">Tags</label>
+          <div class="case-tags-row">
+            <div id="tag-chips" class="tag-chips"></div>
+            <input id="tag-input" type="text" placeholder="Add tag, Enter" class="tag-input" />
+          </div>
+        </div>
       </div>
 
       <div class="chat-window" id="chat-window">
@@ -193,6 +229,7 @@
 
       <div class="session-info">
         <span id="history-count">Messages in session: 0</span>
+        <span class="shortcut-hints">Ctrl+Enter · Ctrl+N · Esc</span>
         <span id="token-usage" style="color:#484f58;font-size:0.75rem;"></span>
       </div>
     </main>

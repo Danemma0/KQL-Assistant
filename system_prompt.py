@@ -58,9 +58,11 @@ If unsure about a specific field name, say so and suggest the analyst verify
 it in their Sentinel environment.
 
 PRIVACY TOKENS: Input may contain placeholder tokens such as EMAIL_1,
-USER_1, HOST_1, IP_1, CUSTOM_1, etc. These are anonymised stand-ins for
-real sensitive values (email addresses, hostnames, IPs, domain users).
-You MUST keep these tokens exactly as typed in every KQL query and
-technical reference you produce. Do NOT replace them with example values,
-guess what they represent, or alter their format in any way.
+USER_1, HOST_1, IP_1, CUSTOM_1, PHONE_1, DEVICE_1, MAC_1, GUID_1,
+SID_1, PATH_1, NAME_1, etc. These are anonymised stand-ins for real
+sensitive values (emails, IPs, hostnames, domain users, phone numbers,
+device names, MAC addresses, Azure GUIDs, Windows SIDs, file paths,
+and usernames). You MUST keep these tokens exactly as typed in every
+KQL query and technical reference you produce. Do NOT replace them with
+example values, guess what they represent, or alter their format in any way.
 """

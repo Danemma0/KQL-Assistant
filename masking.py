@@ -1,10 +1,14 @@
 """Sensitive-data masking for outbound API calls.
 
-Masks emails/UPNs, IPv4, IPv6, hostnames/FQDNs, and DOMAIN\\user patterns.
+Masks emails/UPNs, IPv4, IPv6, hostnames/FQDNs, DOMAIN\\user, phone numbers,
+device names, MAC addresses, GUIDs, Windows SIDs, file paths, and usernames
+derived from USER tokens.
+
 KQL code blocks (```...```) are left untouched so queries stay valid.
 
 Each unique value gets a consistent, reversible token within a session:
-  EMAIL_1, IP_2, HOST_3, USER_4, CUSTOM_5, …
+  EMAIL_1, IP_2, HOST_3, USER_4, CUSTOM_5, PHONE_6, DEVICE_7, MAC_8,
+  GUID_9, SID_10, PATH_11, NAME_12, …
 
 Usage:
     session_map = {}
@@ -15,11 +19,22 @@ Usage:
 import re
 
 # ---------------------------------------------------------------------------
-# Compiled patterns — ordered from most specific to least specific so that
-# email addresses are captured before their domain is matched as a hostname.
+# Compiled patterns — ordered most-specific to least-specific.
 # ---------------------------------------------------------------------------
 
 _EMAIL = re.compile(r'\b[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}\b')
+
+# UUIDs / GUIDs (Azure tenant IDs, object IDs, subscription IDs, etc.)
+_GUID = re.compile(
+    r'\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}'
+    r'-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b'
+)
+
+# Windows Security Identifiers: S-1-5-21-...
+_SID = re.compile(r'\bS-1-(?:\d+-)+\d+\b')
+
+# MAC addresses: XX:XX:XX:XX:XX:XX or XX-XX-XX-XX-XX-XX
+_MAC = re.compile(r'\b(?:[0-9A-Fa-f]{2}[:\-]){5}[0-9A-Fa-f]{2}\b')
 
 _DOMAIN_USER = re.compile(
     r'\b[A-Za-z][A-Za-z0-9\-]{0,15}\\[a-zA-Z0-9._\-]+\b'
@@ -39,6 +54,20 @@ _IPV6 = re.compile(
     r'|fe80(?::[0-9a-fA-F]{0,4}){0,4}(?:%[0-9a-zA-Z]+)?'
 )
 
+# File paths under Users directories (Windows) or SharePoint /personal/ URLs.
+_PATH = re.compile(
+    r'[A-Za-z]:\\(?:Users|Documents and Settings)\\[^\\\s"\'<>|?*\r\n]{1,80}'
+    r'(?:\\[^\s"\'<>|?*\r\n]{1,80})*'
+    r'|\\\\[A-Za-z0-9._\-]{2,64}\\[A-Za-z0-9._\-]{2,64}\\[^\s"\'<>|?*\r\n]{1,80}'
+    r'|/personal/[a-zA-Z0-9._\-%]+(?:/[^\s"\'<>]*)?'
+)
+
+# Device / computer names: DESKTOP-ABC123, LAPTOP-XYZ, WORKSTATION-01, etc.
+_DEVICE = re.compile(
+    r'\b(?:DESKTOP|LAPTOP|PC|WORKSTATION|SERVER|WS)[-][A-Z0-9]{4,15}\b',
+    re.IGNORECASE,
+)
+
 # Hostnames / FQDNs with at least one dot and a known TLD/suffix.
 _FQDN = re.compile(
     r'\b(?:[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.){1,}'
@@ -47,11 +76,20 @@ _FQDN = re.compile(
     re.IGNORECASE,
 )
 
+# Phone numbers: E.164 international, US/Canada, and UK mobile.
+_PHONE = re.compile(
+    r'\+[1-9]\d{6,14}\b'                               # E.164 (+12025551234)
+    r'|\b\(?[2-9]\d{2}\)?[-.\s]\d{3}[-.\s]\d{4}\b'    # US/Canada (212-555-1234)
+    r'|\b07\d{3}[-.\s]?\d{6}\b'                        # UK mobile (07123 456789)
+)
+
 # Sentinel ``` blocks — content inside is never touched.
 _KQL_BLOCK = re.compile(r'```[\s\S]*?```')
 
-# Token pattern — used by unmask to find tokens in Claude's reply.
-_TOKEN_RE = re.compile(r'\b(?:EMAIL|IP|HOST|USER|CUSTOM)_\d+\b')
+# Token pattern — updated to include all supported prefixes.
+_TOKEN_RE = re.compile(
+    r'\b(?:EMAIL|IP|HOST|USER|CUSTOM|PHONE|DEVICE|MAC|GUID|SID|PATH|NAME)_\d+\b'
+)
 
 
 # ---------------------------------------------------------------------------
@@ -72,6 +110,30 @@ def _replace_with(pattern: re.Pattern, prefix: str, text: str, sm: dict) -> str:
     return pattern.sub(lambda m: _get_token(m.group(0), prefix, sm), text)
 
 
+def _mask_derived_names(text: str, sm: dict) -> str:
+    """Mask bare usernames derived from DOMAIN\\user tokens in this session.
+
+    For every USER token already found (e.g. CORP\\jsmith → USER_1), mask
+    occurrences of the username part (jsmith) that appear standalone so the
+    analyst's name cannot be inferred from context.
+    """
+    v2t = sm.get('v2t', {})
+    for orig_val, token in list(v2t.items()):
+        if not token.startswith('USER_') or '\\' not in orig_val:
+            continue
+        username = orig_val.split('\\', 1)[1]
+        if len(username) < 4:
+            continue
+        name_token = _get_token(username.lower(), 'NAME', sm)
+        text = re.sub(
+            r'\b' + re.escape(username) + r'\b',
+            name_token,
+            text,
+            flags=re.IGNORECASE,
+        )
+    return text
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -80,8 +142,7 @@ def mask(text: str, session_map: dict, extra_terms: list | None = None) -> str:
     """Mask PII/sensitive values in *text* and return the masked string.
 
     *session_map* is updated in place with every new token created.
-    Pass *extra_terms* for custom values that should always be masked
-    (e.g. a project code-name or a known employee surname).
+    Pass *extra_terms* for custom values that should always be masked.
     KQL code fences (```…```) are preserved verbatim.
     """
     # 1. Protect KQL blocks so their content is never touched.
@@ -101,11 +162,18 @@ def mask(text: str, session_map: dict, extra_terms: list | None = None) -> str:
             text = text.replace(term, token)
 
     # 3. Apply regexes most-specific first.
-    text = _replace_with(_EMAIL, 'EMAIL', text, session_map)
-    text = _replace_with(_DOMAIN_USER, 'USER', text, session_map)
-    text = _replace_with(_IPV4, 'IP', text, session_map)
-    text = _replace_with(_IPV6, 'IP', text, session_map)
-    text = _replace_with(_FQDN, 'HOST', text, session_map)
+    text = _replace_with(_EMAIL,       'EMAIL',  text, session_map)
+    text = _replace_with(_GUID,        'GUID',   text, session_map)
+    text = _replace_with(_SID,         'SID',    text, session_map)
+    text = _replace_with(_MAC,         'MAC',    text, session_map)
+    text = _replace_with(_DOMAIN_USER, 'USER',   text, session_map)
+    text = _mask_derived_names(text, session_map)   # names from USER tokens
+    text = _replace_with(_IPV4,        'IP',     text, session_map)
+    text = _replace_with(_IPV6,        'IP',     text, session_map)
+    text = _replace_with(_PATH,        'PATH',   text, session_map)
+    text = _replace_with(_DEVICE,      'DEVICE', text, session_map)
+    text = _replace_with(_FQDN,        'HOST',   text, session_map)
+    text = _replace_with(_PHONE,       'PHONE',  text, session_map)
 
     # 4. Restore KQL blocks unchanged.
     for i, block in enumerate(blocks):
@@ -134,7 +202,7 @@ def stream_unmask(chunks, session_map: dict):
     Buffers up to *_MAX_TOKEN_LEN* characters at the tail so a token that
     spans two consecutive chunks is never split mid-replacement.
     """
-    _MAX_TOKEN_LEN = 32  # longest possible token: CUSTOM_999 is 10 chars; headroom is fine
+    _MAX_TOKEN_LEN = 32
     buf = ''
     for chunk in chunks:
         buf += chunk
