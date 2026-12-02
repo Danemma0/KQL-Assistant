@@ -535,10 +535,12 @@ async function loadHistory(query = '') {
       toggleSelect(convId, e.target);
     });
 
-    // Info column — click restores
+    // Clicking anywhere on the card restores — buttons/checkbox stop propagation
+    card.addEventListener('click', () => restoreConversation(convId, alertBadge));
+
+    // Info column
     const info = document.createElement('div');
-    info.style.cssText = 'flex:1;min-width:0;cursor:pointer;text-align:center;';
-    info.addEventListener('click', () => restoreConversation(convId, alertBadge));
+    info.style.cssText = 'flex:1;min-width:0;text-align:center;';
 
     const titleEl = document.createElement('strong');
     titleEl.style.cssText = 'display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.85rem;';
