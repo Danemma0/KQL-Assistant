@@ -480,11 +480,22 @@ async function resetConversation() {
 // History / saved investigations
 // ---------------------------------------------------------------------------
 async function loadHistory(query = '') {
-  const url     = '/history' + (query ? `?q=${encodeURIComponent(query)}` : '');
-  const res     = await fetch(url);
-  const data    = await res.json();
   const listDiv = document.getElementById('history-list');
+
+  // Show spinner before the network round-trip
   listDiv.innerHTML = '';
+  const loadHint = document.createElement('div');
+  loadHint.className = 'sidebar-loading';
+  const sm = document.createElement('div');
+  sm.className = 'spinner-sm';
+  loadHint.appendChild(sm);
+  loadHint.appendChild(document.createTextNode('Loading…'));
+  listDiv.appendChild(loadHint);
+
+  const url  = '/history' + (query ? `?q=${encodeURIComponent(query)}` : '');
+  const res  = await fetch(url);
+  const data = await res.json();
+  listDiv.innerHTML = '';   // clear spinner before rendering results
 
   const valid = data.filter(item => item.conversation_id);
 
@@ -526,7 +537,7 @@ async function loadHistory(query = '') {
 
     // Info column — click restores
     const info = document.createElement('div');
-    info.style.cssText = 'flex:1;min-width:0;cursor:pointer;';
+    info.style.cssText = 'flex:1;min-width:0;cursor:pointer;text-align:center;';
     info.addEventListener('click', () => restoreConversation(convId, alertBadge));
 
     const titleEl = document.createElement('strong');
@@ -544,7 +555,7 @@ async function loadHistory(query = '') {
 
     // Status + severity badges
     const badgeRow = document.createElement('div');
-    badgeRow.style.cssText = 'display:flex;gap:4px;margin-top:4px;flex-wrap:wrap;';
+    badgeRow.style.cssText = 'display:flex;gap:4px;margin-top:4px;flex-wrap:wrap;justify-content:center;';
 
     if (status) {
       const sb = document.createElement('span');
@@ -618,16 +629,28 @@ async function loadHistory(query = '') {
 }
 
 async function restoreConversation(convId, alertType) {
+  // Show spinner immediately so the user knows something is happening
+  const chatWindow = document.getElementById('chat-window');
+  chatWindow.innerHTML = '';
+  const restoreDiv = document.createElement('div');
+  restoreDiv.className = 'restore-loading';
+  const spinner = document.createElement('div');
+  spinner.className = 'spinner';
+  const loadLabel = document.createElement('p');
+  loadLabel.textContent = 'Loading investigation…';
+  restoreDiv.appendChild(spinner);
+  restoreDiv.appendChild(loadLabel);
+  chatWindow.appendChild(restoreDiv);
+
   const res  = await fetch(`/conversation/${convId}`);
   const data = await res.json();
+
+  chatWindow.innerHTML = '';   // clear spinner
   if (!data.messages?.length) return;
 
   currentConversationId = convId;
   alertTypeLocked       = true;
   document.getElementById('auto-badge').style.display = 'none';
-
-  const chatWindow = document.getElementById('chat-window');
-  chatWindow.innerHTML = '';
 
   data.messages.forEach(msg => {
     const div = document.createElement('div');

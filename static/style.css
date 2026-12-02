@@ -696,6 +696,48 @@ textarea:focus {
   gap: 4px;
 }
 
+/* ── Spinner (sidebar list loading + conversation restore) ─────────────── */
+@keyframes kql-spin { to { transform: rotate(360deg); } }
+
+.restore-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: 14px;
+  color: #8b949e;
+  font-size: 0.88rem;
+}
+
+.spinner {
+  width: 34px;
+  height: 34px;
+  border: 3px solid #30363d;
+  border-top-color: #58a6ff;
+  border-radius: 50%;
+  animation: kql-spin 0.75s linear infinite;
+}
+
+.sidebar-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 4px;
+  color: #484f58;
+  font-size: 0.78rem;
+}
+
+.spinner-sm {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #30363d;
+  border-top-color: #58a6ff;
+  border-radius: 50%;
+  animation: kql-spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
 /* ── Status badges ─────────────────────────────────────────────────────── */
 .status-badge {
   display: inline-block;
@@ -841,6 +883,11 @@ textarea:focus {
   border-color: #cbd5e1;
   color: #1e293b;
 }
+
+.light-theme .spinner    { border-color: #cbd5e1; border-top-color: #2563eb; }
+.light-theme .spinner-sm { border-color: #cbd5e1; border-top-color: #2563eb; }
+.light-theme .restore-loading { color: #64748b; }
+.light-theme .sidebar-loading  { color: #94a3b8; }
 
 .light-theme .sidebar-tag {
   background: #e2e8f0;
