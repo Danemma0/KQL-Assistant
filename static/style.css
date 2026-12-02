@@ -720,9 +720,9 @@ textarea:focus {
   font-weight: 700;
 }
 
-.severity-p1 { background: #2d1a1a; color: #ff7b72; border: 1px solid #ff7b72; }
-.severity-p2 { background: #2d1e0f; color: #e3b341; border: 1px solid #e3b341; }
-.severity-p3 { background: #1a2d1a; color: #3fb950; border: 1px solid #3fb950; }
+.severity-high   { background: #2d1a1a; color: #ff7b72; border: 1px solid #ff7b72; }
+.severity-medium { background: #2d1e0f; color: #e3b341; border: 1px solid #e3b341; }
+.severity-low    { background: #1a2d1a; color: #3fb950; border: 1px solid #3fb950; }
 
 /* ── Tag chips ─────────────────────────────────────────────────────────── */
 .tag-chips {
@@ -878,6 +878,6 @@ textarea:focus {
 .light-theme .status-closed      { background: #f1f5f9; color: #64748b; border-color: #94a3b8; }
 
 /* Severity badge light-theme overrides */
-.light-theme .severity-p1 { background: #fee2e2; color: #dc2626; border-color: #ef4444; }
-.light-theme .severity-p2 { background: #fef9c3; color: #ca8a04; border-color: #eab308; }
-.light-theme .severity-p3 { background: #dcfce7; color: #15803d; border-color: #16a34a; }
+.light-theme .severity-high   { background: #fee2e2; color: #dc2626; border-color: #ef4444; }
+.light-theme .severity-medium { background: #fef9c3; color: #ca8a04; border-color: #eab308; }
+.light-theme .severity-low    { background: #dcfce7; color: #15803d; border-color: #16a34a; }

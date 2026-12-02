@@ -93,12 +93,12 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('auto-badge').style.display = 'none';
   });
 
-  // Case status / severity — save on change
-  document.getElementById('case-status').addEventListener('change', updateCaseMeta);
-  document.getElementById('case-severity').addEventListener('change', updateCaseMeta);
+  // Case status / severity — save on change (guarded: absent in cached HTML)
+  document.getElementById('case-status')?.addEventListener('change', updateCaseMeta);
+  document.getElementById('case-severity')?.addEventListener('change', updateCaseMeta);
 
   // Tag input — add tag on Enter or comma
-  document.getElementById('tag-input').addEventListener('keydown', (e) => {
+  document.getElementById('tag-input')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ',') {
       e.preventDefault();
       const val = e.target.value.replace(/,/g, '').trim();
@@ -114,8 +114,8 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('keydown', (e) => {
     // Ctrl+Enter — send (works from anywhere on the page)
     if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); sendMessage(); }
-    // Ctrl+N — new investigation
-    if (e.ctrlKey && e.key === 'n') { e.preventDefault(); resetConversation(); }
+    // Alt+N — new investigation (Ctrl+N is intercepted by Edge/Chrome)
+    if (e.altKey && e.key === 'n') { e.preventDefault(); resetConversation(); }
     // Escape — stop stream
     if (e.key === 'Escape' && streamAbortController) { stopStream(); }
   });
@@ -167,7 +167,8 @@ function autoSuggestAlertType() {
 // Case metadata bar
 // ---------------------------------------------------------------------------
 function showCaseMetaBar(visible) {
-  document.getElementById('case-meta-bar').style.display = visible ? 'flex' : 'none';
+  const bar = document.getElementById('case-meta-bar');
+  if (bar) bar.style.display = visible ? 'flex' : 'none';
 }
 
 async function updateCaseMeta() {
@@ -183,8 +184,10 @@ async function updateCaseMeta() {
 }
 
 function loadCaseMeta(status, severity, tags) {
-  document.getElementById('case-status').value   = status   || 'open';
-  document.getElementById('case-severity').value = severity || '';
+  const statusEl   = document.getElementById('case-status');
+  const severityEl = document.getElementById('case-severity');
+  if (statusEl)   statusEl.value   = status   || 'open';
+  if (severityEl) severityEl.value = severity || '';
   clearTagChips();
   (tags || []).forEach(addTag);
 }
@@ -543,16 +546,17 @@ async function loadHistory(query = '') {
     const badgeRow = document.createElement('div');
     badgeRow.style.cssText = 'display:flex;gap:4px;margin-top:4px;flex-wrap:wrap;';
 
-    if (status && status !== 'open') {
+    if (status) {
       const sb = document.createElement('span');
       sb.className   = `status-badge status-${status}`;
-      sb.textContent = status.replace('-', ' ');
+      sb.textContent = status === 'in-progress' ? 'In Progress'
+        : status.charAt(0).toUpperCase() + status.slice(1);
       badgeRow.appendChild(sb);
     }
     if (severity) {
       const svb = document.createElement('span');
       svb.className   = `severity-badge severity-${severity}`;
-      svb.textContent = severity.toUpperCase();
+      svb.textContent = severity.charAt(0).toUpperCase() + severity.slice(1);
       badgeRow.appendChild(svb);
     }
     tags.forEach(tag => {
