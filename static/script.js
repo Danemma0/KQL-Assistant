@@ -547,9 +547,12 @@ async function loadHistory(query = '', silent = false) {
     info.style.cssText = 'flex:1;min-width:0;text-align:center;';
 
     const titleEl = document.createElement('strong');
-    titleEl.style.cssText = 'display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.85rem;';
+    titleEl.style.cssText = [
+      'display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;',
+      'overflow:hidden;font-size:0.85rem;line-height:1.35;word-break:break-word;',
+    ].join('');
     titleEl.title       = title;
-    titleEl.textContent = title.substring(0, 45) + (title.length > 45 ? '…' : '');
+    titleEl.textContent = title;
 
     const metaEl = document.createElement('small');
     metaEl.style.color   = '#8b949e';
@@ -900,9 +903,17 @@ function clearEditor() {
 // Query library
 // ---------------------------------------------------------------------------
 async function loadLibrary() {
+  const list = document.getElementById('custom-query-list');
+  list.innerHTML = '';
+  const loadHint = document.createElement('div');
+  loadHint.className = 'sidebar-loading';
+  const sm = document.createElement('div'); sm.className = 'spinner-sm';
+  loadHint.appendChild(sm);
+  loadHint.appendChild(document.createTextNode('Loading…'));
+  list.appendChild(loadHint);
+
   const res  = await fetch('/library');
   const data = await res.json();
-  const list = document.getElementById('custom-query-list');
   list.innerHTML = '';
 
   if (!data.length) {
@@ -983,9 +994,15 @@ function pasteQuery(queryOrEl) {
   // Route to KQL editor when the editor panel is active, otherwise to chat input
   const editorPanel = document.getElementById('editor-panel');
   if (editorPanel && editorPanel.style.display !== 'none') {
-    document.getElementById('kql-editor').value = text;
-    document.getElementById('kql-editor').focus();
+    const editorEl = document.getElementById('kql-editor');
+    editorEl.value = text;
+    editorEl.focus();
     liveValidate();
+    // Brief border flash so the user knows the query loaded
+    editorEl.classList.remove('editor-flash');
+    void editorEl.offsetWidth;
+    editorEl.classList.add('editor-flash');
+    setTimeout(() => editorEl.classList.remove('editor-flash'), 700);
   } else {
     document.getElementById('user-input').value = text;
     document.getElementById('user-input').focus();
