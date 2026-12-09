@@ -76,11 +76,12 @@ _FQDN = re.compile(
     re.IGNORECASE,
 )
 
-# Phone numbers: E.164 international, US/Canada, and UK mobile.
+# Phone numbers: E.164 international (compact or spaced/hyphenated groups),
+# US/Canada formatted, and UK mobile.
 _PHONE = re.compile(
-    r'\+[1-9]\d{6,14}\b'                               # E.164 (+12025551234)
-    r'|\b\(?[2-9]\d{2}\)?[-.\s]\d{3}[-.\s]\d{4}\b'    # US/Canada (212-555-1234)
-    r'|\b07\d{3}[-.\s]?\d{6}\b'                        # UK mobile (07123 456789)
+    r'\+[1-9](?:\d[\s\-]?){5,13}\d\b'                 # E.164: +447912345678 or +44 7912 345678
+    r'|\b\(?[2-9]\d{2}\)?[-.\s]\d{3}[-.\s]\d{4}\b'    # US/Canada: (212) 555-1234
+    r'|\b07\d{3}[-.\s]?\d{6}\b'                        # UK mobile: 07123 456789
 )
 
 # Sentinel ``` blocks — content inside is never touched.
