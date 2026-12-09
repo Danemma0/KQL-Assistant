@@ -181,6 +181,7 @@ async function updateCaseMeta() {
       severity: document.getElementById('case-severity').value,
     }),
   });
+  loadHistory(document.getElementById('search-input').value, true);
 }
 
 function loadCaseMeta(status, severity, tags) {
@@ -228,6 +229,7 @@ async function saveTags() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ tags }),
   });
+  loadHistory(document.getElementById('search-input').value, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -479,18 +481,20 @@ async function resetConversation() {
 // ---------------------------------------------------------------------------
 // History / saved investigations
 // ---------------------------------------------------------------------------
-async function loadHistory(query = '') {
+async function loadHistory(query = '', silent = false) {
   const listDiv = document.getElementById('history-list');
 
-  // Show spinner before the network round-trip
-  listDiv.innerHTML = '';
-  const loadHint = document.createElement('div');
-  loadHint.className = 'sidebar-loading';
-  const sm = document.createElement('div');
-  sm.className = 'spinner-sm';
-  loadHint.appendChild(sm);
-  loadHint.appendChild(document.createTextNode('Loading…'));
-  listDiv.appendChild(loadHint);
+  // Show spinner before the network round-trip (skip for silent background refreshes)
+  if (!silent) {
+    listDiv.innerHTML = '';
+    const loadHint = document.createElement('div');
+    loadHint.className = 'sidebar-loading';
+    const sm = document.createElement('div');
+    sm.className = 'spinner-sm';
+    loadHint.appendChild(sm);
+    loadHint.appendChild(document.createTextNode('Loading…'));
+    listDiv.appendChild(loadHint);
+  }
 
   const url  = '/history' + (query ? `?q=${encodeURIComponent(query)}` : '');
   const res  = await fetch(url);
@@ -588,7 +592,7 @@ async function loadHistory(query = '') {
 
     // Action buttons
     const btns = document.createElement('div');
-    btns.style.cssText = 'display:flex;gap:2px;flex-shrink:0;align-items:center;';
+    btns.style.cssText = 'display:flex;flex-direction:column;gap:4px;flex-shrink:0;align-items:center;';
 
     const renameBtn = document.createElement('button');
     renameBtn.textContent   = '✏️';
@@ -764,11 +768,23 @@ function closeMaskPreview() {
 // Tab switching
 // ---------------------------------------------------------------------------
 function switchTab(tab) {
+  const isEditor = tab === 'editor';
   document.getElementById('tab-investigations').style.display = tab === 'investigations' ? 'block' : 'none';
   document.getElementById('tab-library').style.display        = tab === 'library'        ? 'block' : 'none';
-  document.getElementById('chat-window').style.display        = tab === 'editor'         ? 'none'  : 'flex';
-  document.getElementById('editor-panel').style.display       = tab === 'editor'         ? 'flex'  : 'none';
-  document.getElementById('input-area-wrapper').style.display = tab === 'editor'         ? 'none'  : 'flex';
+  document.getElementById('chat-window').style.display        = isEditor ? 'none' : 'flex';
+  document.getElementById('editor-panel').style.display       = isEditor ? 'flex' : 'none';
+  document.getElementById('input-area-wrapper').style.display = isEditor ? 'none' : 'flex';
+
+  // Hide alert-type row, masking controls and meta bar in Editor — irrelevant there
+  document.querySelector('.controls').style.display    = isEditor ? 'none' : 'flex';
+  document.querySelector('.masking-bar').style.display = isEditor ? 'none' : 'flex';
+  document.querySelector('details').style.display      = isEditor ? 'none' : '';
+  if (isEditor) {
+    showCaseMetaBar(false);
+  } else if (currentConversationId) {
+    showCaseMetaBar(true);
+  }
+
   document.querySelectorAll('.tab-btn').forEach((b, i) => {
     b.classList.toggle('active',
       (i === 0 && tab === 'investigations') ||
