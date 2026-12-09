@@ -769,11 +769,12 @@ function closeMaskPreview() {
 // ---------------------------------------------------------------------------
 function switchTab(tab) {
   const isEditor = tab === 'editor';
-  document.getElementById('tab-investigations').style.display = tab === 'investigations' ? 'block' : 'none';
-  document.getElementById('tab-library').style.display        = tab === 'library'        ? 'block' : 'none';
-  document.getElementById('chat-window').style.display        = isEditor ? 'none' : 'flex';
-  document.getElementById('editor-panel').style.display       = isEditor ? 'flex' : 'none';
-  document.getElementById('input-area-wrapper').style.display = isEditor ? 'none' : 'flex';
+  // Saved tab shows investigations; Editor tab shows library sidebar + editor panel
+  document.getElementById('tab-investigations').style.display = isEditor ? 'none'  : 'block';
+  document.getElementById('tab-library').style.display        = isEditor ? 'block' : 'none';
+  document.getElementById('chat-window').style.display        = isEditor ? 'none'  : 'flex';
+  document.getElementById('editor-panel').style.display       = isEditor ? 'flex'  : 'none';
+  document.getElementById('input-area-wrapper').style.display = isEditor ? 'none'  : 'flex';
 
   // Hide alert-type row, masking controls and meta bar in Editor — irrelevant there
   document.querySelector('.controls').style.display    = isEditor ? 'none' : 'flex';
@@ -785,14 +786,14 @@ function switchTab(tab) {
     showCaseMetaBar(true);
   }
 
+  // Two tabs now: index 0 = Saved, index 1 = Editor
   document.querySelectorAll('.tab-btn').forEach((b, i) => {
     b.classList.toggle('active',
-      (i === 0 && tab === 'investigations') ||
-      (i === 1 && tab === 'library')        ||
-      (i === 2 && tab === 'editor')
+      (i === 0 && !isEditor) ||
+      (i === 1 &&  isEditor)
     );
   });
-  if (tab === 'library') loadLibrary();
+  if (isEditor) loadLibrary();
 }
 
 // ---------------------------------------------------------------------------
@@ -979,6 +980,14 @@ function pasteQuery(queryOrEl) {
   const text = (queryOrEl instanceof Element)
     ? (queryOrEl.dataset.query || '')
     : queryOrEl;
-  document.getElementById('user-input').value = text;
-  document.getElementById('user-input').focus();
+  // Route to KQL editor when the editor panel is active, otherwise to chat input
+  const editorPanel = document.getElementById('editor-panel');
+  if (editorPanel && editorPanel.style.display !== 'none') {
+    document.getElementById('kql-editor').value = text;
+    document.getElementById('kql-editor').focus();
+    liveValidate();
+  } else {
+    document.getElementById('user-input').value = text;
+    document.getElementById('user-input').focus();
+  }
 }
